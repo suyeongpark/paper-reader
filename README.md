@@ -42,18 +42,20 @@ paper-reader 2606.19348v1
 | `--lang`, `-l` | 번역할 언어(기본값: 한국어) |
 | `--pdf` | HTML이 있어도 PDF를 변환 |
 | `--pdf-tier basic` | 메모리가 16GB보다 적은 PC에서 PDF를 변환할 때 |
-| `--model`, `-m` | 번역에 쓸 모델: `claude`, `openai`, `gemini` 또는 모델 이름 |
+| `--model`, `-m` | 번역에 쓸 모델: `claude-code`, `codex`, `claude`, `openai`, `gemini` 또는 모델 이름 |
 | `--force`, `-f` | 이미 저장된 논문을 덮어쓰기(두 md 파일에 직접 쓴 메모도 사라짐) |
 
 vault 안의 폴더 이름은 `paper-reader config --folder <이름>`으로 바꿉니다.
 
 ## 번역
 
-Claude, OpenAI, Gemini API 중 하나를 쓰며 사용량만큼 비용이 듭니다. 쓸 API의 인증을 PC마다 준비합니다.
+기본값인 `claude-code`는 본인의 Claude 구독 한도를, `codex`는 ChatGPT 구독 한도를 씁니다. Claude, OpenAI, Gemini API도 쓸 수 있으며, 이때는 사용량만큼 비용이 듭니다. 인증은 PC마다 준비합니다.
 
 | `--model` | 기본 모델 | 인증 |
 |---|---|---|
-| `claude` (기본값) | `claude-opus-5-6` | `ant auth login` 또는 환경 변수 `ANTHROPIC_API_KEY` |
+| `claude-code` (기본값) | `claude-opus-5-6` | [Claude Code](https://code.claude.com/docs/en/setup)를 설치하고 구독 계정으로 `/login` |
+| `codex` | `gpt-6.2-sol` | [Codex](https://github.com/openai/codex)나 ChatGPT 앱을 설치하고 ChatGPT 계정으로 로그인 |
+| `claude` | `claude-opus-5-6` | `ant auth login` 또는 환경 변수 `ANTHROPIC_API_KEY` |
 | `openai` | `gpt-6.2-sol` | 환경 변수 `OPENAI_API_KEY` |
 | `gemini` | `gemini-3.8-flash` | 환경 변수 `GEMINI_API_KEY` |
 
@@ -63,11 +65,24 @@ paper-reader config --model openai                 # 이 PC의 기본값으로
 paper-reader config --model claude-sonnet-5-6      # 모델을 직접 지정
 ```
 
-Claude를 쓸 때:
+Claude API를 쓸 때(`--model claude`):
 
 ```
 ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
 ```
+
+구독으로 번역할 때:
+
+```
+paper-reader 2606.19348
+paper-reader 2606.19348 --model claude-code:claude-sonnet-5-6
+paper-reader 2606.19348 --model codex
+```
+
+- PC에 설치된 Claude Code나 Codex를 실행할 뿐, 로그인 정보는 읽거나 저장하지 않습니다. 본인 계정으로만 쓰세요.
+- API 키가 설정되어 있어도 구독을 씁니다. 구독 로그인이 아니면 시작하지 않습니다.
+- 같은 구독을 쓰는 다른 작업과 한도를 나눠 씁니다. 한도에 걸리면 멈추고, 풀린 뒤 다시 실행하면 이어서 번역합니다.
+- ChatGPT 계정에 따로 산 크레딧이 있으면, 한도를 넘었을 때 Codex가 그 크레딧을 자동으로 쓸 수 있습니다.
 
 다른 언어로 번역하려면 `--lang`을 붙입니다. 한 논문에 여러 언어의 번역본을 둘 수 있습니다.
 

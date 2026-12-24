@@ -18,7 +18,9 @@ DEFAULT_MODELS = {
     "openai": "gpt-6.2-sol",
     "gemini": "gemini-3.8-flash",
 }
-DEFAULT_PROVIDER = "claude"
+# API 대신 구독을 쓰는 도구와 그 회사. 모델을 고르려면 claude-code:<모델 이름>으로 쓴다.
+SUBSCRIPTIONS = {"claude-code": "claude", "codex": "openai"}
+DEFAULT_PROVIDER = "claude-code"
 
 MAX_OUTPUT_TOKENS = 64_000
 # 병렬로 보내므로 사용량 한도에 걸리면 SDK가 기다렸다가 다시 보내게 한다.
@@ -41,6 +43,10 @@ class LLM(ABC):
     @abstractmethod
     def ask(self, system: str, content: str) -> str:
         """응답의 글을 돌려준다. 거절되면 빈 문자열이다. 실패하면 TranslationError를 낸다."""
+
+    def summary(self) -> str:
+        """번역을 마친 뒤 알려 줄 말."""
+        return ""
 
     def _count(self, input_tokens: int | None, output_tokens: int | None) -> None:
         with self._lock:
@@ -82,7 +88,7 @@ class Claude(LLM):
                 "Claude API 인증 정보가 없습니다. 다음 중 하나를 준비하세요.\n"
                 "  - ant auth login (ant CLI 필요)\n"
                 "  - 환경 변수 ANTHROPIC_API_KEY\n"
-                "다른 API를 쓰려면 --model openai 또는 --model gemini를 붙이세요."
+                "다른 API를 쓰려면 --model openai 또는 --model gemini를, 구독을 쓰려면 --model claude-code를 붙이세요."
             )
 
     def ask(self, system: str, content: str) -> str:
@@ -253,8 +259,14 @@ class Gemini(LLM):
 
 
 def resolve_model(model: str | None) -> str:
-    """공급자 이름(claude, openai, gemini)이면 그 기본 모델로 바꾼다."""
+    """공급자 이름(claude-code, codex, claude, openai, gemini)이면 그 기본 모델로 바꾼다."""
     model = (model or DEFAULT_PROVIDER).strip()
+    prefix, _, name = model.partition(":")
+    if vendor := SUBSCRIPTIONS.get(prefix.lower()):
+        name = name.strip() or DEFAULT_MODELS[vendor]
+        if _provider(name) is not _provider(DEFAULT_MODELS[vendor]):
+            raise PaperError(f"{prefix}에서는 쓸 수 없는 모델입니다: {name}")
+        return f"{prefix.lower()}:{name}"
     model = DEFAULT_MODELS.get(model.lower(), model)
     _provider(model)
     return model
@@ -268,10 +280,15 @@ def _provider(model: str) -> type[LLM]:
     if model.startswith("gemini-"):
         return Gemini
     raise PaperError(
-        f"알 수 없는 모델입니다: {model}\nclaude, openai, gemini 중 하나나 각 회사의 모델 이름을 쓰세요."
+        f"알 수 없는 모델입니다: {model}\nclaude-code, codex, claude, openai, gemini 중 하나나 각 회사의 모델 이름을 쓰세요."
     )
 
 
 def make_llm(model: str | None) -> LLM:
     model = resolve_model(model)
+    tool, _, name = model.partition(":")
+    if tool in SUBSCRIPTIONS:
+        from .subscription import ClaudeCode, Codex
+
+        return {"claude-code": ClaudeCode, "codex": Codex}[tool](name)
     return _provider(model)(model)

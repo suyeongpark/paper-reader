@@ -147,7 +147,8 @@ def test_stream_that_stops_early(server, make, cut):
 
 
 def test_model_names():
-    assert resolve_model("") == "claude-opus-5-6"
+    assert resolve_model("") == "claude-code:claude-opus-5-6"
+    assert resolve_model("claude") == "claude-opus-5-6"
     assert resolve_model("OpenAI") == "gpt-6.2-sol"
     assert resolve_model("gemini") == "gemini-3.8-flash"
     assert resolve_model("gpt-6.3-astra") == "gpt-6.3-astra"

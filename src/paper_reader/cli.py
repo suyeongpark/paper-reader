@@ -37,7 +37,7 @@ app = typer.Typer(
 
 
 ModelOption = Annotated[
-    Optional[str], typer.Option("--model", "-m", help="번역에 쓸 모델: claude, openai, gemini 또는 모델 이름")
+    Optional[str], typer.Option("--model", "-m", help="번역에 쓸 모델: 구독은 claude-code(기본값), codex. API는 claude, openai, gemini 또는 모델 이름")
 ]
 
 
@@ -59,7 +59,7 @@ def get(
     ] = None,
     force: Annotated[bool, typer.Option("--force", "-f", help="이미 있으면 덮어쓰기")] = False,
     translate: Annotated[
-        bool, typer.Option("--translate/--no-translate", help="번역본도 저장(API 비용 발생)")
+        bool, typer.Option("--translate/--no-translate", help="번역본도 저장")
     ] = True,
     lang: LangOption = None,
     model: ModelOption = None,
@@ -139,14 +139,17 @@ def _translate(path: Path, language: Language, model: str | None, force: bool) -
     if language_of(body) == language:
         typer.echo(f"원문이 이미 {language.name}라서 번역하지 않았습니다.")
         return
+    llm = make_llm(model or settings.load().model)
     result = translate_file(
         path,
-        make_llm(model or settings.load().model),
+        llm,
         language,
         force,
         report=lambda message: typer.echo(message, err=True),
     )
     typer.echo(f"번역했습니다: {result.path} (토큰: 입력 {result.input_tokens:,}, 출력 {result.output_tokens:,})")
+    if summary := llm.summary():
+        typer.echo(summary)
     for problem in result.untranslated:
         typer.secho(f"원문으로 남긴 부분: {problem}", fg="yellow", err=True)
     if result.untranslated:
