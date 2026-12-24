@@ -12,7 +12,17 @@ import httpx
 
 from .convert import Document, convert
 from .names import safe_filename
-from .source import Metadata, PaperError, PaperId, fetch, fetch_html, fetch_metadata
+from .pdf import DEFAULT_TIER, convert_pdf
+from .source import (
+    Metadata,
+    NoHtmlError,
+    PaperError,
+    PaperId,
+    fetch,
+    fetch_html,
+    fetch_metadata,
+    fetch_pdf,
+)
 
 
 # 저자가 수백 명인 논문도 있어 앞부분만 적는다.
@@ -62,21 +72,20 @@ def save_paper(
     parent: Path,
     force: bool = False,
     report: Callable[[str], None] = lambda message: None,
+    pdf: bool = False,
+    pdf_tier: str = DEFAULT_TIER,
 ) -> Result:
     report("논문 정보를 받는 중...")
     meta = fetch_metadata(client, paper)
     if meta.title:
         _check_target(parent / _folder_name(meta.title, paper), force)
 
-    report("HTML을 받는 중...")
-    page = fetch_html(client, paper)
-    report("마크다운으로 변환하는 중...")
-    document = convert(page.html, page.url)
+    document, source_url = _load_document(client, paper, report, pdf, pdf_tier)
     meta.title = meta.title or document.title or str(paper)
 
     folder = parent / _folder_name(meta.title, paper)
     target = _check_target(folder, force)
-    result = Result(target, 0, page.url)
+    result = Result(target, 0, source_url)
     folder.mkdir(parents=True, exist_ok=True)
     body = document.body
     for number, asset in enumerate(document.assets, 1):
@@ -94,8 +103,25 @@ def save_paper(
         result.images += 1
     document.body = body
     # 중간에 끊겨도 다시 실행할 수 있도록 본문은 마지막에 쓴다.
-    target.write_text(render(paper, meta, document, page.url), encoding="utf-8", newline="\n")
+    target.write_text(render(paper, meta, document, source_url), encoding="utf-8", newline="\n")
     return result
+
+
+def _load_document(
+    client: httpx.Client, paper: PaperId, report: Callable[[str], None], pdf: bool, pdf_tier: str
+) -> tuple[Document, str]:
+    if not pdf:
+        try:
+            report("HTML을 받는 중...")
+            page = fetch_html(client, paper)
+        except NoHtmlError:
+            report("HTML 버전이 없어 PDF를 변환합니다.")
+        else:
+            report("마크다운으로 변환하는 중...")
+            return convert(page.html, page.url), page.url
+    report("PDF를 받는 중...")
+    file = fetch_pdf(client, paper)
+    return convert_pdf(file.data, pdf_tier, report), file.url
 
 
 def find_saved(parent: Path, paper: PaperId) -> Path:

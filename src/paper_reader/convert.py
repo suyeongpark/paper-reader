@@ -176,6 +176,35 @@ def _finish_inline(text: str) -> str:
     return text.strip()
 
 
+def render_table(rows: list[list[tuple[str, int, int]]]) -> str:
+    """(내용, 열 병합, 행 병합) 칸들을 마크다운 표로 만든다. 병합된 칸은 비워 둔다."""
+    grid: list[list[str]] = []
+    carried: dict[int, int] = {}  # 열 번호 -> 위에서 병합되어 내려오는 행 수
+    for row in rows:
+        line: list[str] = []
+
+        def fill_carried() -> None:
+            while carried.get(len(line), 0) > 0:
+                carried[len(line)] -= 1
+                line.append("")
+
+        for text, colspan, rowspan in row:
+            fill_carried()
+            for offset in range(colspan):
+                if rowspan > 1:
+                    carried[len(line)] = rowspan - 1
+                line.append(text if offset == 0 else "")
+        fill_carried()
+        grid.append(line)
+    grid = [line for line in grid if any(line)]
+    if not grid:
+        return ""
+    width = max(map(len, grid))
+    lines = ["| " + " | ".join(line + [""] * (width - len(line))) + " |" for line in grid]
+    lines.insert(1, "|" + " --- |" * width)
+    return "\n".join(lines)
+
+
 class _Converter:
     def __init__(self, article: Tag, base_url: str) -> None:
         self.article = article
@@ -458,41 +487,22 @@ class _Converter:
             for row in node.find_all(class_="ltx_tr")
             if row.find_parent(class_="ltx_tabular") is node
         ]
-        grid: list[list[str]] = []
-        carried: dict[int, int] = {}  # 열 번호 -> 위에서 병합되어 내려오는 행 수
-        for row in rows:
-            line: list[str] = []
-
-            def fill_carried() -> None:
-                while carried.get(len(line), 0) > 0:
-                    carried[len(line)] -= 1
-                    line.append("")
-
-            for cell in row.find_all(["td", "th", "span"], recursive=False):
-                if cell.name == "span" and "ltx_td" not in _classes(cell):
-                    continue
-                fill_carried()
-                colspan, rowspan = self._span(cell, "colspan"), self._span(cell, "rowspan")
-                for offset in range(colspan):
-                    if rowspan > 1:
-                        carried[len(line)] = rowspan - 1
-                    line.append(self.text(cell) if offset == 0 else "")
-            fill_carried()
-            grid.append(line)
-
+        cells = [
+            [
+                (self.text(cell), self._span(cell, "colspan"), self._span(cell, "rowspan"))
+                for cell in row.find_all(["td", "th", "span"], recursive=False)
+                if cell.name != "span" or "ltx_td" in _classes(cell)
+            ]
+            for row in rows
+        ]
         if self.cell_depth:  # 표 안의 표는 줄바꿈으로 편다.
-            return [" ".join(filter(None, line)) for line in grid if any(line)]
-        grid = [line for line in grid if any(line)]
-        if not grid:
-            return []
-        width = max(map(len, grid))
-        for line in grid:
-            line += [""] * (width - len(line))
-        if width == 1 and len(grid) == 1:
-            return [grid[0][0].replace("\\|", "|")]
-        lines = ["| " + " | ".join(line) + " |" for line in grid]
-        lines.insert(1, "|" + " --- |" * width)
-        return ["\n".join(lines)]
+            lines = (" ".join(text for text, _, _ in row if text) for row in cells)
+            return [line for line in lines if line]
+        if len(cells) == 1 and len(cells[0]) == 1:
+            text = cells[0][0][0]
+            return [text.replace("\\|", "|")] if text else []
+        table = render_table(cells)
+        return [table] if table else []
 
     @staticmethod
     def _span(cell: Tag, name: str) -> int:

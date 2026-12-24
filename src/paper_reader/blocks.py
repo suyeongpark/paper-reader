@@ -39,8 +39,8 @@ def split_front_matter(markdown: str) -> tuple[str, str]:
     return (match[0], markdown[match.end() :]) if match else ("", markdown)
 
 
-def split_blocks(body: str) -> list[Block]:
-    """빈 줄로 나누되 코드 블록은 쪼개지 않는다. source를 빈 줄로 이으면 원문이 된다."""
+def split_parts(body: str) -> list[str]:
+    """빈 줄로 나누되 코드 블록은 쪼개지 않는다."""
     parts: list[str] = []
     fence = ""
     for part in body.strip("\n").split("\n\n"):
@@ -54,12 +54,16 @@ def split_blocks(body: str) -> list[Block]:
                     fence = match[1]
                 elif match[1] == fence:
                     fence = ""
+    return parts
 
+
+def split_blocks(body: str) -> list[Block]:
+    """번역 단위로 나눈다. source를 빈 줄로 이으면 원문이 된다."""
     blocks = []
     in_references = False
     title_seen = False
     previous_was_title = False
-    for part in parts:
+    for part in split_parts(body):
         if re.match(r"#{1,2} ", part):
             in_references = bool(re.match(r"## (References|Bibliography)\s*$", part, re.I))
         is_title = part.startswith("# ") and not title_seen

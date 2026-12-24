@@ -22,6 +22,10 @@ _ARXIV_HOSTS = {"arxiv.org", "export.arxiv.org", "ar5iv.org", "ar5iv.labs.arxiv.
 _HF_HOSTS = {"huggingface.co", "hf.co"}
 
 
+class NoHtmlError(PaperError):
+    """HTML 버전이 없는 논문."""
+
+
 @dataclass(frozen=True)
 class PaperId:
     id: str
@@ -42,6 +46,12 @@ class Metadata:
 class PaperHtml:
     html: str
     url: str  # 상대 경로 이미지를 해석할 기준 주소
+
+
+@dataclass
+class PaperPdf:
+    data: bytes
+    url: str
 
 
 def parse_paper_id(text: str) -> PaperId:
@@ -129,6 +139,12 @@ def fetch_html(client: httpx.Client, paper: PaperId) -> PaperHtml:
         failures.append(response.status_code)
     if any(code == 429 or code >= 500 for code in failures):
         raise PaperError("서버가 일시적으로 응답하지 않습니다. 잠시 후 다시 시도하세요.")
-    raise PaperError(
-        f"{paper}: HTML 버전이 없는 논문입니다. PDF 변환은 아직 지원하지 않습니다."
-    )
+    raise NoHtmlError(f"{paper}: HTML 버전이 없는 논문입니다.")
+
+
+def fetch_pdf(client: httpx.Client, paper: PaperId) -> PaperPdf:
+    url = f"https://arxiv.org/pdf/{paper}"
+    response = fetch(client, url)
+    if response.status_code != 200:
+        raise PaperError(f"PDF를 받지 못했습니다 (HTTP {response.status_code}): {url}")
+    return PaperPdf(response.content, url)

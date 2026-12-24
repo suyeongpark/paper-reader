@@ -10,6 +10,7 @@ import typer
 from typer.core import TyperGroup
 
 from . import config as settings
+from .pdf import DEFAULT_TIER, TIERS
 from .save import find_saved, save_paper
 from .source import PaperError, make_client, parse_paper_id
 from .translate import DEFAULT_MODEL, make_claude, needs_translation, translate_file
@@ -53,18 +54,34 @@ def get(
         bool, typer.Option("--translate/--no-translate", help="한국어 번역본도 저장(Claude API 비용 발생)")
     ] = True,
     model: ModelOption = None,
+    pdf: Annotated[bool, typer.Option("--pdf", help="HTML이 있어도 PDF를 변환")] = False,
+    pdf_tier: Annotated[
+        str, typer.Option(help="PDF 변환 품질: standard 또는 basic(메모리가 적은 PC용)")
+    ] = DEFAULT_TIER,
 ) -> None:
     """논문의 원문과 한국어 번역본을 저장합니다(명령 이름 생략 가능)."""
     try:
+        if pdf_tier not in TIERS:
+            raise PaperError(f"--pdf-tier는 {' 또는 '.join(TIERS)}이어야 합니다: {pdf_tier}")
         paper_id = parse_paper_id(paper)
         parent = output.expanduser() if output else _vault_folder()
         with make_client() as client:
-            result = save_paper(client, paper_id, parent, force, report=lambda m: typer.echo(m, err=True))
+            result = save_paper(
+                client,
+                paper_id,
+                parent,
+                force,
+                report=lambda message: typer.echo(message, err=True),
+                pdf=pdf,
+                pdf_tier=pdf_tier,
+            )
     except (PaperError, OSError) as error:
         raise _fail(error)
     typer.echo(f"저장했습니다: {result.path} (이미지 {result.images}개)")
     if "ar5iv" in result.source_url:
         typer.secho("arXiv 공식 HTML이 없어 ar5iv 변환본을 썼습니다. 최신 버전과 다를 수 있습니다.", fg="yellow", err=True)
+    if "/pdf/" in result.source_url:
+        typer.secho("PDF를 인식해 변환했습니다. 수식과 표에 오류가 있을 수 있으니 원문과 비교하세요.", fg="yellow", err=True)
     for url in result.failed_images:
         typer.secho(f"받지 못한 이미지(원격 링크로 남김): {url}", fg="yellow", err=True)
     if translate:

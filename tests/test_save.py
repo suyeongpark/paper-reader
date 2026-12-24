@@ -73,10 +73,8 @@ def test_save_and_overwrite(tmp_path):
     save_paper(client(), PaperId("2606.19348"), tmp_path, force=True)
 
 
-def test_no_html_version(tmp_path, monkeypatch):
+def test_temporary_server_error(tmp_path, monkeypatch):
     monkeypatch.setattr(source.time, "sleep", lambda seconds: None)
-    with pytest.raises(PaperError, match="HTML 버전이 없는"):
-        save_paper(client(404), PaperId("2606.19348"), tmp_path)
     with pytest.raises(PaperError, match="일시적"):
         save_paper(client(503), PaperId("2606.19348"), tmp_path)
     assert list(tmp_path.iterdir()) == []
