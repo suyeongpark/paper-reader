@@ -10,11 +10,13 @@ import typer
 from typer.core import TyperGroup
 
 from . import config as settings
+from .blocks import language_of, split_front_matter
+from .languages import Language, get_language
 from .llm import make_llm, resolve_model
 from .pdf import DEFAULT_TIER, TIERS
-from .save import find_saved, save_paper
+from .save import find_saved, find_source, is_translation, save_paper
 from .source import PaperError, make_client, parse_paper_id
-from .translate import needs_translation, translate_file
+from .translate import translate_file
 
 
 class _DefaultGet(TyperGroup):
@@ -39,6 +41,11 @@ ModelOption = Annotated[
 ]
 
 
+LangOption = Annotated[
+    Optional[str], typer.Option("--lang", "-l", help="번역할 언어: ko(기본값), jp, zh, en, fr 등")
+]
+
+
 def _fail(error: Exception) -> typer.Exit:
     typer.secho(str(error), fg="red", err=True)
     return typer.Exit(1)
@@ -52,18 +59,20 @@ def get(
     ] = None,
     force: Annotated[bool, typer.Option("--force", "-f", help="이미 있으면 덮어쓰기")] = False,
     translate: Annotated[
-        bool, typer.Option("--translate/--no-translate", help="한국어 번역본도 저장(API 비용 발생)")
+        bool, typer.Option("--translate/--no-translate", help="번역본도 저장(API 비용 발생)")
     ] = True,
+    lang: LangOption = None,
     model: ModelOption = None,
     pdf: Annotated[bool, typer.Option("--pdf", help="HTML이 있어도 PDF를 변환")] = False,
     pdf_tier: Annotated[
         str, typer.Option(help="PDF 변환 품질: standard 또는 basic(메모리가 적은 PC용)")
     ] = DEFAULT_TIER,
 ) -> None:
-    """논문의 원문과 한국어 번역본을 저장합니다(명령 이름 생략 가능)."""
+    """논문의 원문과 번역본을 저장합니다(명령 이름 생략 가능)."""
     try:
         if pdf_tier not in TIERS:
             raise PaperError(f"--pdf-tier는 {' 또는 '.join(TIERS)}이어야 합니다: {pdf_tier}")
+        language = _language(lang)
         paper_id = parse_paper_id(paper)
         parent = output.expanduser() if output else _vault_folder()
         with make_client() as client:
@@ -87,10 +96,7 @@ def get(
         typer.secho(f"받지 못한 이미지(원격 링크로 남김): {url}", fg="yellow", err=True)
     if translate:
         try:
-            if needs_translation(result.path):
-                _translate(result.path, model, force)
-            else:
-                typer.echo("한국어 논문이라 번역하지 않았습니다.")
+            _translate(result.path, language, model, force)
         except (PaperError, OSError) as error:
             typer.secho("원문은 저장했지만 번역하지 못했습니다.", fg="yellow", err=True)
             raise _fail(error)
@@ -98,30 +104,45 @@ def get(
 
 @app.command(name="translate")
 def translate_command(
-    paper: Annotated[str, typer.Argument(help="저장된 논문의 폴더나 paper.md 경로, 또는 arXiv ID나 주소")],
+    paper: Annotated[str, typer.Argument(help="저장된 논문의 폴더나 원문 md 경로, 또는 arXiv ID나 주소")],
     output: Annotated[
         Optional[Path], typer.Option("--output", "-o", help="vault 대신 논문을 찾을 폴더")
     ] = None,
     force: Annotated[bool, typer.Option("--force", "-f", help="번역본이 있으면 덮어쓰기")] = False,
+    lang: LangOption = None,
     model: ModelOption = None,
 ) -> None:
-    """이미 저장한 논문의 한국어 번역본을 만듭니다."""
+    """이미 저장한 논문의 번역본을 만듭니다."""
     try:
+        language = _language(lang)
         path = Path(paper).expanduser()
-        if path.is_dir():
-            path = path / "paper.md"
-        if not path.is_file():
+        if path.exists():
+            if path.is_dir() or is_translation(path):
+                folder = path if path.is_dir() else path.parent
+                path = find_source(folder)
+                if path is None:
+                    raise PaperError(f"폴더에 원문이 없습니다: {folder}")
+        else:
             parent = output.expanduser() if output else _vault_folder()
             path = find_saved(parent, parse_paper_id(paper))
-        _translate(path, model, force)
+        _translate(path, language, model, force)
     except (PaperError, OSError) as error:
         raise _fail(error)
 
 
-def _translate(path: Path, model: str | None, force: bool) -> None:
+def _language(name: str | None) -> Language:
+    return get_language(name or settings.load().lang)
+
+
+def _translate(path: Path, language: Language, model: str | None, force: bool) -> None:
+    _, body = split_front_matter(path.read_text(encoding="utf-8"))
+    if language_of(body) == language:
+        typer.echo(f"원문이 이미 {language.name}라서 번역하지 않았습니다.")
+        return
     result = translate_file(
         path,
         make_llm(model or settings.load().model),
+        language,
         force,
         report=lambda message: typer.echo(message, err=True),
     )
@@ -137,6 +158,7 @@ def config(
     vault: Annotated[Optional[Path], typer.Option(help="옵시디언 vault 경로")] = None,
     folder: Annotated[Optional[str], typer.Option(help="vault 안에서 논문을 저장할 폴더")] = None,
     model: ModelOption = None,
+    lang: LangOption = None,
 ) -> None:
     """이 PC의 설정을 보거나 바꿉니다."""
     try:
@@ -151,7 +173,9 @@ def config(
         if model is not None:
             resolve_model(model)  # 잘못된 이름이면 저장하지 않는다.
             current.model = model
-        if vault is not None or folder is not None or model is not None:
+        if lang is not None:
+            current.lang = get_language(lang).code
+        if any(value is not None for value in (vault, folder, model, lang)):
             settings.save(current)
     except (PaperError, OSError) as error:
         raise _fail(error)
@@ -159,6 +183,7 @@ def config(
     typer.echo(f"vault: {current.vault or '(없음)'}")
     typer.echo(f"folder: {current.folder}")
     typer.echo(f"model: {resolve_model(current.model)}")
+    typer.echo(f"lang: {get_language(current.lang).code} ({get_language(current.lang).name})")
 
 
 def _vault_folder() -> Path:

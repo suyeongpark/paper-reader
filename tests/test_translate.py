@@ -7,8 +7,10 @@ import anthropic
 import pytest
 
 from paper_reader import translate
-from paper_reader.blocks import find_problem, fix_emphasis, is_korean, split_blocks, split_front_matter
+from paper_reader.blocks import find_problem, fix_emphasis, split_blocks, split_front_matter
+from paper_reader.languages import get_language
 from paper_reader.llm import Claude, TranslationError
+from paper_reader.source import PaperError
 from paper_reader.translate import translate_file
 
 PAPER = """---
@@ -163,11 +165,6 @@ def test_fix_emphasis_before_korean_particles():
     assert fix_emphasis("**$x$**를") == "<strong>$x$</strong>를"
 
 
-def test_is_korean():
-    assert is_korean("이 논문은 Transformer 구조를 제안한다.")
-    assert not is_korean("We propose a model (모델).")
-
-
 def test_translate_file(server, paper):
     result = translate_file(paper, server.llm)
     text = result.path.read_text(encoding="utf-8")
@@ -224,3 +221,24 @@ def test_refusal_leaves_source(server, paper):
     result = translate_file(paper, server.llm)
     assert result.untranslated
     assert "Last words." in result.path.read_text(encoding="utf-8")
+
+
+def test_translate_to_japanese(server, paper):
+    source = paper.rename(paper.with_name("paper.en.md"))
+    source.write_text(PAPER.replace('arxiv: "2606.19348"', 'arxiv: "2606.19348"\nlang: en'), encoding="utf-8")
+    result = translate_file(source, server.llm, get_language("ja"))
+    assert result.path.name == "paper.jp.md"
+    text = result.path.read_text(encoding="utf-8")
+    assert '  - "T (日本語)"' in text
+    assert text.count("\nlang: ") == 1 and "\nlang: ja\n" in text
+    glossary, chunk = (request["system"] for request in server.requests[:2])
+    assert "일본어 용어" in glossary and "である" in chunk and "図1" in chunk
+    assert "한국어" not in chunk and "{" not in glossary + chunk
+
+    with pytest.raises(PaperError, match="이미 영어"):
+        translate_file(source, server.llm, get_language("en"))
+
+
+def test_progress_is_kept_per_language():
+    ko, ja = (translate._progress_path("b", "m", get_language(code)) for code in ("ko", "ja"))
+    assert ko != ja

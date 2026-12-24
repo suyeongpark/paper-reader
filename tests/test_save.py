@@ -3,7 +3,7 @@ import pytest
 
 from paper_reader import source
 from paper_reader.names import safe_filename
-from paper_reader.save import save_paper
+from paper_reader.save import find_saved, save_paper
 from paper_reader.source import PaperError, PaperId, parse_paper_id
 
 ABS = (
@@ -57,7 +57,7 @@ def test_safe_filename():
 
 def test_save_and_overwrite(tmp_path):
     result = save_paper(client(), PaperId("2606.19348"), tmp_path)
-    assert result.path == tmp_path / "A - B" / "paper.md"
+    assert result.path == tmp_path / "A - B" / "paper.en.md"
     assert (result.path.parent / "images" / "a.png").read_bytes() == b"PNG"
     text = result.path.read_bytes().decode("utf-8")
     assert "\r" not in text
@@ -71,6 +71,20 @@ def test_save_and_overwrite(tmp_path):
     with pytest.raises(PaperError, match="--force"):
         save_paper(client(), PaperId("2606.19348"), tmp_path)
     save_paper(client(), PaperId("2606.19348"), tmp_path, force=True)
+
+
+def test_force_replaces_the_old_file_name(tmp_path):
+    folder = tmp_path / "A - B"
+    folder.mkdir()
+    (folder / "paper.md").write_text('---\narxiv: "2606.19348"\n---\n\nold', encoding="utf-8")
+    (folder / "paper.ko.md").write_text("---\ntranslated_by: m\n---\n\n번역", encoding="utf-8")
+    assert find_saved(tmp_path, PaperId("2606.19348")) == folder / "paper.md"
+    with pytest.raises(PaperError, match="이미 저장된"):
+        save_paper(client(), PaperId("2606.19348"), tmp_path)
+    save_paper(client(), PaperId("2606.19348"), tmp_path, force=True)
+    assert sorted(path.name for path in folder.glob("*.md")) == ["paper.en.md", "paper.ko.md"]
+    assert "\nlang: en\n" in (folder / "paper.en.md").read_text(encoding="utf-8")
+    assert find_saved(tmp_path, PaperId("2606.19348")) == folder / "paper.en.md"
 
 
 def test_temporary_server_error(tmp_path, monkeypatch):

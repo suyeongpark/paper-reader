@@ -7,6 +7,8 @@ import textwrap
 from collections import Counter
 from dataclasses import dataclass
 
+from .languages import Language, detect_language
+
 _FENCE = re.compile(r"^[ >]*(`{3,})")
 _ANCHOR = re.compile(r"\s+\^[A-Za-z0-9-]+$")
 _PROTECTED = re.compile(
@@ -65,7 +67,7 @@ def split_blocks(body: str) -> list[Block]:
     previous_was_title = False
     for part in split_parts(body):
         if re.match(r"#{1,2} ", part):
-            in_references = bool(re.match(r"## (References|Bibliography)\s*$", part, re.I))
+            in_references = bool(re.match(r"## (References|Bibliography|참고\s*문헌|参考文献|參考文獻|Références|Literatur|Referencias|Bibliografia)\s*$", part, re.I))
         is_title = part.startswith("# ") and not title_seen
         # 제목 바로 아래 줄은 저자 이름이다(save.render 참고).
         is_authors = previous_was_title and not part.startswith("#")
@@ -86,11 +88,8 @@ def _make_block(source: str) -> Block:
     return Block(source, text, indent, anchor)
 
 
-def is_korean(body: str) -> bool:
-    text = _PROTECTED.sub("", body)
-    hangul = len(re.findall(r"[가-힣]", text))
-    latin = len(re.findall(r"[A-Za-z]", text))
-    return hangul > 0.3 * (hangul + latin)
+def language_of(body: str) -> Language:
+    return detect_language(_PROTECTED.sub("", body))
 
 
 def find_problem(source: str, translated: str) -> str:

@@ -1,6 +1,6 @@
 # paper-reader
 
-arXiv나 허깅페이스의 논문을 수식과 이미지를 유지한 채 옵시디언용 마크다운으로 저장하고, 한국어로 번역하는 CLI입니다. 맥과 윈도우에서 같은 방식으로 씁니다.
+arXiv나 허깅페이스의 논문을 수식과 이미지를 유지한 채 옵시디언용 마크다운으로 저장하고, 한국어나 다른 언어로 번역하는 CLI입니다. 맥과 윈도우에서 같은 방식으로 씁니다.
 
 ## 설치
 
@@ -30,7 +30,7 @@ paper-reader 2606.19348v1
 
 ```
 <vault>/Papers/<논문 제목>/
-├── paper.md      원문
+├── paper.en.md   원문(파일 이름에 원문의 언어가 붙음)
 ├── paper.ko.md   한국어 번역본
 └── images/
 ```
@@ -39,6 +39,7 @@ paper-reader 2606.19348v1
 |---|---|
 | `--output`, `-o` | vault 대신 저장할 폴더 |
 | `--no-translate` | 원문만 저장 |
+| `--lang`, `-l` | 번역할 언어(기본값: 한국어) |
 | `--pdf` | HTML이 있어도 PDF를 변환 |
 | `--pdf-tier basic` | 메모리가 16GB보다 적은 PC에서 PDF를 변환할 때 |
 | `--model`, `-m` | 번역에 쓸 모델: `claude`, `openai`, `gemini` 또는 모델 이름 |
@@ -68,6 +69,16 @@ Claude를 쓸 때:
 ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
 ```
 
+다른 언어로 번역하려면 `--lang`을 붙입니다. 한 논문에 여러 언어의 번역본을 둘 수 있습니다.
+
+```
+paper-reader 2606.19348 --lang jp                  # paper.jp.md
+paper-reader translate 2606.19348 --lang zh        # 저장된 논문에 paper.zh.md 추가
+paper-reader config --lang jp                      # 이 PC의 기본값으로
+```
+
+쓸 수 있는 언어: `ko` `en` `jp` `zh`(간체) `zh-tw`(번체) `es` `fr` `de` `it` `pt` `ru` `uk` `pl` `nl` `tr` `vi` `th` `id` `hi` `ar`
+
 이미 저장한 논문은 번역만 따로 할 수 있습니다.
 
 ```
@@ -78,7 +89,8 @@ paper-reader translate "<논문 폴더>"
 - Gemini 무료 등급으로 보낸 내용은 Google의 제품 개선에 쓰일 수 있습니다.
 - 용어집을 먼저 만든 뒤 여러 부분을 동시에 번역합니다. 수식, 링크, 코드, 표 구조가 원문과 다르면 다시 번역하고, 그래도 다르면 그 부분은 원문으로 남기고 알려 줍니다.
 - 중간에 끊기면 다시 실행할 때 끝난 부분은 건너뜁니다.
-- 참고문헌, 저자 이름, 코드 블록은 번역하지 않습니다. 이미 한국어인 논문은 건너뜁니다.
+- 참고문헌, 저자 이름, 코드 블록은 번역하지 않습니다. 원문이 이미 번역할 언어이면 건너뜁니다.
+- 예전 버전이 `paper.md`로 저장한 원문도 그대로 번역할 수 있습니다.
 
 ## 변환 방식
 
@@ -107,5 +119,5 @@ uv run paper-reader 2606.19348 -o ./out
 ## 진행 상황
 
 - [x] arXiv HTML → 원문 마크다운과 이미지
-- [x] 한국어 번역본(`paper.ko.md`)
+- [x] 번역본(기본값 한국어, `paper.ko.md`)
 - [x] PDF만 있는 논문
