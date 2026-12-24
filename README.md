@@ -41,14 +41,28 @@ paper-reader 2606.19348v1
 | `--no-translate` | 원문만 저장 |
 | `--pdf` | HTML이 있어도 PDF를 변환 |
 | `--pdf-tier basic` | 메모리가 16GB보다 적은 PC에서 PDF를 변환할 때 |
-| `--model`, `-m` | 번역에 쓸 Claude 모델 |
+| `--model`, `-m` | 번역에 쓸 모델: `claude`, `openai`, `gemini` 또는 모델 이름 |
 | `--force`, `-f` | 이미 저장된 논문을 덮어쓰기(두 md 파일에 직접 쓴 메모도 사라짐) |
 
 vault 안의 폴더 이름은 `paper-reader config --folder <이름>`으로 바꿉니다.
 
 ## 번역
 
-번역에는 Claude API를 쓰며 사용량만큼 비용이 듭니다. PC마다 한 번 인증을 준비합니다.
+Claude, OpenAI, Gemini API 중 하나를 쓰며 사용량만큼 비용이 듭니다. 쓸 API의 인증을 PC마다 준비합니다.
+
+| `--model` | 기본 모델 | 인증 |
+|---|---|---|
+| `claude` (기본값) | `claude-opus-5-6` | `ant auth login` 또는 환경 변수 `ANTHROPIC_API_KEY` |
+| `openai` | `gpt-6.2-sol` | 환경 변수 `OPENAI_API_KEY` |
+| `gemini` | `gemini-3.8-flash` | 환경 변수 `GEMINI_API_KEY` |
+
+```
+paper-reader 2606.19348 --model gemini             # 이번만
+paper-reader config --model openai                 # 이 PC의 기본값으로
+paper-reader config --model claude-sonnet-5-6      # 모델을 직접 지정
+```
+
+Claude를 쓸 때:
 
 ```
 ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
@@ -61,7 +75,7 @@ paper-reader translate 2606.19348
 paper-reader translate "<논문 폴더>"
 ```
 
-- 기본 모델은 `claude-opus-5-6`입니다. `paper-reader config --model claude-sonnet-5-6`처럼 바꿀 수 있습니다.
+- Gemini 무료 등급으로 보낸 내용은 Google의 제품 개선에 쓰일 수 있습니다.
 - 용어집을 먼저 만든 뒤 여러 부분을 동시에 번역합니다. 수식, 링크, 코드, 표 구조가 원문과 다르면 다시 번역하고, 그래도 다르면 그 부분은 원문으로 남기고 알려 줍니다.
 - 중간에 끊기면 다시 실행할 때 끝난 부분은 건너뜁니다.
 - 참고문헌, 저자 이름, 코드 블록은 번역하지 않습니다. 이미 한국어인 논문은 건너뜁니다.

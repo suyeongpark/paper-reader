@@ -8,7 +8,8 @@ import pytest
 
 from paper_reader import translate
 from paper_reader.blocks import find_problem, fix_emphasis, is_korean, split_blocks, split_front_matter
-from paper_reader.translate import TranslationError, translate_file
+from paper_reader.llm import Claude, TranslationError
+from paper_reader.translate import translate_file
 
 PAPER = """---
 title: "T"
@@ -108,9 +109,10 @@ class Server:
 
         self.http = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         threading.Thread(target=self.http.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
-        self.client = anthropic.Anthropic(
+        client = anthropic.Anthropic(
             api_key="test", base_url=f"http://127.0.0.1:{self.http.server_port}", max_retries=0
         )
+        self.llm = Claude("claude-opus-5-6", client)
 
 
 @pytest.fixture
@@ -167,7 +169,7 @@ def test_is_korean():
 
 
 def test_translate_file(server, paper):
-    result = translate_file(paper, server.client)
+    result = translate_file(paper, server.llm)
     text = result.path.read_text(encoding="utf-8")
     assert result.path.name == "paper.ko.md"
     assert result.untranslated == []
@@ -183,7 +185,7 @@ def test_translate_file(server, paper):
 
 def test_broken_block_is_retried_then_left_in_source(server, paper):
     server.reply = lambda number, text: text.replace("$x$", "x")
-    result = translate_file(paper, server.client)
+    result = translate_file(paper, server.llm)
     assert len(result.untranslated) == 1 and "$x$" in result.untranslated[0]
     assert "We use $x$ and `code`" in result.path.read_text(encoding="utf-8")
     assert len(server.requests) == 1 + translate.MAX_ATTEMPTS
@@ -192,7 +194,7 @@ def test_broken_block_is_retried_then_left_in_source(server, paper):
     # 다시 실행하면 실패한 블록만 보낸다.
     server.requests.clear()
     server.reply = lambda number, text: text
-    assert translate_file(paper, server.client, force=True).untranslated == []
+    assert translate_file(paper, server.llm, force=True).untranslated == []
     assert len(server.requests) == 1
     assert server.requests[0]["messages"][0]["content"].count("<block") == 1
 
@@ -202,23 +204,23 @@ def test_interrupted_translation_resumes(server, paper, monkeypatch):
     monkeypatch.setattr(translate, "JOBS", 1)
     server.fail_after = 3
     with pytest.raises(TranslationError, match="no credit"):
-        translate_file(paper, server.client)
+        translate_file(paper, server.llm)
     assert not paper.with_name("paper.ko.md").exists()
     total = len(translate._make_chunks(split_blocks(split_front_matter(PAPER)[1]), translate._Progress(paper)))
     server.fail_after = None
     server.requests.clear()
-    translate_file(paper, server.client)
+    translate_file(paper, server.llm)
     assert len(server.requests) == total - 2
 
 
 def test_connection_cut_mid_response(server, paper):
     server.cut = True
     with pytest.raises(TranslationError, match="연결하지 못했습니다"):
-        translate_file(paper, server.client)
+        translate_file(paper, server.llm)
 
 
 def test_refusal_leaves_source(server, paper):
     server.stop_reason = "refusal"
-    result = translate_file(paper, server.client)
+    result = translate_file(paper, server.llm)
     assert result.untranslated
     assert "Last words." in result.path.read_text(encoding="utf-8")

@@ -10,10 +10,11 @@ import typer
 from typer.core import TyperGroup
 
 from . import config as settings
+from .llm import make_llm, resolve_model
 from .pdf import DEFAULT_TIER, TIERS
 from .save import find_saved, save_paper
 from .source import PaperError, make_client, parse_paper_id
-from .translate import DEFAULT_MODEL, make_claude, needs_translation, translate_file
+from .translate import needs_translation, translate_file
 
 
 class _DefaultGet(TyperGroup):
@@ -34,7 +35,7 @@ app = typer.Typer(
 
 
 ModelOption = Annotated[
-    Optional[str], typer.Option("--model", "-m", help=f"번역에 쓸 Claude 모델 (기본: {DEFAULT_MODEL})")
+    Optional[str], typer.Option("--model", "-m", help="번역에 쓸 모델: claude, openai, gemini 또는 모델 이름")
 ]
 
 
@@ -51,7 +52,7 @@ def get(
     ] = None,
     force: Annotated[bool, typer.Option("--force", "-f", help="이미 있으면 덮어쓰기")] = False,
     translate: Annotated[
-        bool, typer.Option("--translate/--no-translate", help="한국어 번역본도 저장(Claude API 비용 발생)")
+        bool, typer.Option("--translate/--no-translate", help="한국어 번역본도 저장(API 비용 발생)")
     ] = True,
     model: ModelOption = None,
     pdf: Annotated[bool, typer.Option("--pdf", help="HTML이 있어도 PDF를 변환")] = False,
@@ -120,8 +121,7 @@ def translate_command(
 def _translate(path: Path, model: str | None, force: bool) -> None:
     result = translate_file(
         path,
-        make_claude(),
-        model or settings.load().model or DEFAULT_MODEL,
+        make_llm(model or settings.load().model),
         force,
         report=lambda message: typer.echo(message, err=True),
     )
@@ -149,6 +149,7 @@ def config(
         if folder is not None:
             current.folder = folder
         if model is not None:
+            resolve_model(model)  # 잘못된 이름이면 저장하지 않는다.
             current.model = model
         if vault is not None or folder is not None or model is not None:
             settings.save(current)
@@ -157,7 +158,7 @@ def config(
     typer.echo(f"설정 파일: {settings.config_path()}")
     typer.echo(f"vault: {current.vault or '(없음)'}")
     typer.echo(f"folder: {current.folder}")
-    typer.echo(f"model: {current.model or DEFAULT_MODEL}")
+    typer.echo(f"model: {resolve_model(current.model)}")
 
 
 def _vault_folder() -> Path:
