@@ -1,4 +1,4 @@
-"""API 대신 이 PC에 로그인된 Claude Code나 Codex를 불러 구독 한도로 번역한다."""
+"""API 대신 이 PC에 로그인된 Claude Code, Codex, Antigravity를 불러 구독 한도로 번역한다."""
 
 from __future__ import annotations
 
@@ -244,3 +244,63 @@ class Codex(_Tool):
             problem = problem or (done.stderr or done.stdout).strip()[-500:]
             raise TranslationError(f"Codex 오류(구독 한도나 모델 이름을 확인하세요): {problem}")
         return text
+
+
+class Antigravity(_Tool):
+    """Google AI 구독. 개인 계정은 Gemini CLI 대신 Antigravity CLI(agy)를 써야 한다."""
+
+    name = "Antigravity"
+    program = "agy"
+    bundled = ()
+    env_prefixes = ("GEMINI_", "GOOGLE_", "AGY_")
+    env_keep = ""
+    login = "agy login으로 Google 계정에 로그인하세요."
+    setup_url = "https://antigravity.google/docs"
+
+    def _uses_subscription(self) -> bool:
+        done = self._run(["login", "--status"])
+        return done.returncode == 0 and "Google OAuth" in done.stdout + done.stderr
+
+    def ask(self, system: str, content: str) -> str:
+        with tempfile.TemporaryDirectory() as folder:
+            # 기본 지침과 도구를 뺀 에이전트를 작업 폴더에 두고 고른다.
+            agent = Path(folder, ".agents", "agents", "paper-translator.md")
+            agent.parent.mkdir(parents=True)
+            agent.write_text(
+                "---\nname: paper-translator\ndescription: Translates papers.\n"
+                f"tools: []\nexcludeDefaultComponents: true\n---\n{system}\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+            done = self._run(
+                [
+                    "--agent", "paper-translator",
+                    "--model", self.model,
+                    # 한도를 넘어도 따로 산 크레딧은 쓰지 않는다.
+                    "--settings", json.dumps({"useG1Credits": False}),
+                    "--input-format", "stream-json",
+                    "--output-format", "stream-json",
+                    "--disable-slash-commands",
+                    "--no-server",
+                ],
+                json.dumps({"event": "user", "message": {"content": content}}) + "\n",
+                folder,
+            )  # fmt: skip
+        result = next((event["result"] for event in _events(done.stdout) if event.get("event") == "result"), {})
+        if conversation := result.get("conversation_id"):
+            # 번역 조각마다 대화 기록이 쌓이므로 방금 만든 것만 지운다.
+            self._run(["conversations", "clean", "--yes", conversation])
+        usage = result.get("usage") or {}
+        self._count(usage.get("input_tokens"), usage.get("output_tokens"))
+        if result.get("status") != "SUCCESS":
+            problem = result.get("error") or (done.stderr or done.stdout).strip()[-500:]
+            raise TranslationError(f"Antigravity 오류(구독 한도나 모델 이름을 확인하세요): {problem}")
+        return result.get("response") or ""
+
+    def summary(self) -> str:
+        try:
+            groups = json.loads(self._run(["usage", "--json"]).stdout)["command"]["data"]["groups"]
+            used = [1 - bucket["remaining_fraction"] for group in groups for bucket in group["buckets"]]
+        except (ValueError, KeyError, TypeError):
+            return ""
+        return f"구독 한도 사용량: {max(used):.0%}" if used else ""

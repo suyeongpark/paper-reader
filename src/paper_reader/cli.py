@@ -37,7 +37,7 @@ app = typer.Typer(
 
 
 ModelOption = Annotated[
-    Optional[str], typer.Option("--model", "-m", help="번역에 쓸 모델: 구독은 claude-code(기본값), codex. API는 claude, openai, gemini 또는 모델 이름")
+    Optional[str], typer.Option("--model", "-m", help="번역에 쓸 모델: 구독은 claude-code(기본값), codex, antigravity. API는 claude, openai, gemini 또는 모델 이름")
 ]
 
 

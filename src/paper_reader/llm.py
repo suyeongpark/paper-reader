@@ -18,8 +18,12 @@ DEFAULT_MODELS = {
     "openai": "gpt-6.2-sol",
     "gemini": "gemini-3.8-flash",
 }
-# API 대신 구독을 쓰는 도구와 그 회사. 모델을 고르려면 claude-code:<모델 이름>으로 쓴다.
-SUBSCRIPTIONS = {"claude-code": "claude", "codex": "openai"}
+# API 대신 구독을 쓰는 도구와 기본 모델. 모델을 고르려면 claude-code:<모델 이름>으로 쓴다.
+SUBSCRIPTIONS = {
+    "claude-code": DEFAULT_MODELS["claude"],
+    "codex": DEFAULT_MODELS["openai"],
+    "antigravity": "gemini-helium-low",  # 추론 강도까지 모델 이름에 들어간다.
+}
 DEFAULT_PROVIDER = "claude-code"
 
 MAX_OUTPUT_TOKENS = 64_000
@@ -259,12 +263,12 @@ class Gemini(LLM):
 
 
 def resolve_model(model: str | None) -> str:
-    """공급자 이름(claude-code, codex, claude, openai, gemini)이면 그 기본 모델로 바꾼다."""
+    """공급자 이름(claude-code, codex, antigravity, claude, openai, gemini)이면 그 기본 모델로 바꾼다."""
     model = (model or DEFAULT_PROVIDER).strip()
     prefix, _, name = model.partition(":")
-    if vendor := SUBSCRIPTIONS.get(prefix.lower()):
-        name = name.strip() or DEFAULT_MODELS[vendor]
-        if _provider(name) is not _provider(DEFAULT_MODELS[vendor]):
+    if default := SUBSCRIPTIONS.get(prefix.lower()):
+        name = name.strip() or default
+        if _provider(name) is not _provider(default):
             raise PaperError(f"{prefix}에서는 쓸 수 없는 모델입니다: {name}")
         return f"{prefix.lower()}:{name}"
     model = DEFAULT_MODELS.get(model.lower(), model)
@@ -280,7 +284,7 @@ def _provider(model: str) -> type[LLM]:
     if model.startswith("gemini-"):
         return Gemini
     raise PaperError(
-        f"알 수 없는 모델입니다: {model}\nclaude-code, codex, claude, openai, gemini 중 하나나 각 회사의 모델 이름을 쓰세요."
+        f"알 수 없는 모델입니다: {model}\nclaude-code, codex, antigravity, claude, openai, gemini 중 하나나 각 회사의 모델 이름을 쓰세요."
     )
 
 
@@ -288,7 +292,7 @@ def make_llm(model: str | None) -> LLM:
     model = resolve_model(model)
     tool, _, name = model.partition(":")
     if tool in SUBSCRIPTIONS:
-        from .subscription import ClaudeCode, Codex
+        from .subscription import Antigravity, ClaudeCode, Codex
 
-        return {"claude-code": ClaudeCode, "codex": Codex}[tool](name)
+        return {"claude-code": ClaudeCode, "codex": Codex, "antigravity": Antigravity}[tool](name)
     return _provider(model)(model)

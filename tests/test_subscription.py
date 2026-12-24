@@ -5,7 +5,7 @@ import pytest
 
 from paper_reader.llm import TranslationError, resolve_model
 from paper_reader.source import PaperError
-from paper_reader.subscription import ClaudeCode, Codex
+from paper_reader.subscription import Antigravity, ClaudeCode, Codex
 
 FAKE = """
 import json, os, sys
@@ -154,7 +154,53 @@ def test_codex_prefers_newest_subscription_login(tmp_path):
         Codex("gpt-6.2-sol", [api])
 
 
+FAKE_AGY = """
+import json, os, sys
+from pathlib import Path
+here = Path(__file__).parent
+args = sys.argv[1:]
+if args[0] == "login":
+    print((here / "status.txt").read_text())
+elif args[0] == "conversations":
+    (here / "cleaned.txt").write_text(" ".join(args))
+elif args[0] == "usage":
+    print(json.dumps({"command": {"data": {"groups": [{"buckets": [{"remaining_fraction": 0.75}]}]}}}))
+else:
+    agent = Path(".agents/agents/paper-translator.md").read_text(encoding="utf-8")
+    message = json.loads(sys.stdin.buffer.read())
+    call = {"args": args, "agent": agent, "content": message["message"]["content"], "env": dict(os.environ)}
+    (here / "call.json").write_text(json.dumps(call))
+    print((here / "events.jsonl").read_text())
+"""
+
+
+def test_antigravity(tmp_path, monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "secret")
+    (tmp_path / "agy.py").write_text(FAKE_AGY)
+    (tmp_path / "status.txt").write_text("Signed in as someone (Google OAuth).")
+    commands = [[sys.executable, str(tmp_path / "agy.py")]]
+    usage = {"input_tokens": 9, "output_tokens": 4}
+    done = {"status": "SUCCESS", "response": "번역", "conversation_id": "abc", "usage": usage}
+    events(tmp_path, {"event": "init"}, {"event": "result", "result": done})
+    llm = Antigravity("gemini-helium-low", commands)
+    assert llm.ask("규칙", "본문\né") == "번역"
+    call = json.loads((tmp_path / "call.json").read_text())
+    assert call["agent"].endswith("---\n규칙\n") and call["content"] == "본문\né"
+    assert '{"useG1Credits": false}' in call["args"] and "GEMINI_API_KEY" not in call["env"]
+    assert (tmp_path / "cleaned.txt").read_text() == "conversations clean --yes abc"
+    assert (llm.input_tokens, llm.output_tokens) == (9, 4)
+    assert llm.summary() == "구독 한도 사용량: 25%"
+
+    events(tmp_path, {"event": "result", "result": {"status": "ERROR", "error": "quota"}})
+    with pytest.raises(TranslationError, match="quota"):
+        llm.ask("s", "c")
+    (tmp_path / "status.txt").write_text("Signed in with a Gemini API key.")
+    with pytest.raises(TranslationError, match="Google 계정"):
+        Antigravity("gemini-helium-low", commands)
+
+
 def test_model_names():
+    assert resolve_model("antigravity") == "antigravity:gemini-helium-low"
     assert resolve_model("codex") == "codex:gpt-6.2-sol"
     assert resolve_model(None) == "claude-code:claude-opus-5-6"
     assert resolve_model("claude-code") == "claude-code:claude-opus-5-6"
