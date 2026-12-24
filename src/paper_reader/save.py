@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -97,6 +98,17 @@ def save_paper(
     return result
 
 
+def find_saved(parent: Path, paper: PaperId) -> Path:
+    """저장된 논문을 arXiv ID로 찾는다."""
+    for path in sorted(parent.glob("*/paper.md")):
+        with path.open(encoding="utf-8") as file:
+            head = file.read(20_000)
+        match = re.search(r'^arxiv: "([^"]+)"$', head, re.M)
+        if match and match[1] in (str(paper), paper.id):
+            return path
+    raise PaperError(f"저장된 논문이 없습니다: {paper} ({parent})")
+
+
 def _folder_name(title: str, paper: PaperId) -> str:
     return safe_filename(title) or safe_filename(str(paper).replace("/", "-"))
 
@@ -104,7 +116,7 @@ def _folder_name(title: str, paper: PaperId) -> str:
 def _check_target(folder: Path, force: bool) -> Path:
     target = folder / "paper.md"
     if target.exists() and not force:
-        raise PaperError(f"이미 저장된 논문입니다: {target}\n덮어쓰려면 --force를 붙이세요.")
+        raise PaperError(f"이미 저장된 논문입니다: {target}\n덮어쓰려면 --force를, 번역만 하려면 translate 명령을 쓰세요.")
     return target
 
 

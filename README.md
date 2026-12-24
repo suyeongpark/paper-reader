@@ -1,6 +1,6 @@
 # paper-reader
 
-arXiv나 허깅페이스의 논문을 수식과 이미지를 유지한 채 옵시디언용 마크다운으로 저장하는 CLI입니다. 맥과 윈도우에서 같은 방식으로 씁니다.
+arXiv나 허깅페이스의 논문을 수식과 이미지를 유지한 채 옵시디언용 마크다운으로 저장하고, 한국어로 번역하는 CLI입니다. 맥과 윈도우에서 같은 방식으로 씁니다.
 
 ## 설치
 
@@ -30,16 +30,39 @@ paper-reader 2606.19348v1
 
 ```
 <vault>/Papers/<논문 제목>/
-├── paper.md
+├── paper.md      원문
+├── paper.ko.md   한국어 번역본
 └── images/
 ```
 
 | 옵션 | 설명 |
 |---|---|
 | `--output`, `-o` | vault 대신 저장할 폴더 |
-| `--force`, `-f` | 이미 저장된 논문을 덮어쓰기(`paper.md`에 직접 쓴 메모도 사라짐) |
+| `--no-translate` | 원문만 저장 |
+| `--model`, `-m` | 번역에 쓸 Claude 모델 |
+| `--force`, `-f` | 이미 저장된 논문을 덮어쓰기(두 md 파일에 직접 쓴 메모도 사라짐) |
 
 vault 안의 폴더 이름은 `paper-reader config --folder <이름>`으로 바꿉니다.
+
+## 번역
+
+번역에는 Claude API를 쓰며 사용량만큼 비용이 듭니다. PC마다 한 번 인증을 준비합니다.
+
+```
+ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
+```
+
+이미 저장한 논문은 번역만 따로 할 수 있습니다.
+
+```
+paper-reader translate 2606.19348
+paper-reader translate "<논문 폴더>"
+```
+
+- 기본 모델은 `claude-opus-5-6`입니다. `paper-reader config --model claude-sonnet-5-6`처럼 바꿀 수 있습니다.
+- 용어집을 먼저 만든 뒤 여러 부분을 동시에 번역합니다. 수식, 링크, 코드, 표 구조가 원문과 다르면 다시 번역하고, 그래도 다르면 그 부분은 원문으로 남기고 알려 줍니다.
+- 중간에 끊기면 다시 실행할 때 끝난 부분은 건너뜁니다.
+- 참고문헌, 저자 이름, 코드 블록은 번역하지 않습니다. 이미 한국어인 논문은 건너뜁니다.
 
 ## 변환 방식
 
@@ -59,5 +82,5 @@ uv run paper-reader 2606.19348 -o ./out
 ## 진행 상황
 
 - [x] arXiv HTML → 원문 마크다운과 이미지
-- [ ] 한국어 번역본(`paper.ko.md`)
+- [x] 한국어 번역본(`paper.ko.md`)
 - [ ] PDF만 있는 논문

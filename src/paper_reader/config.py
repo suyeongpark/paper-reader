@@ -17,6 +17,7 @@ from .source import PaperError
 class Config:
     vault: str = ""
     folder: str = "Papers"
+    model: str = ""
 
 
 def config_path() -> Path:
@@ -33,7 +34,7 @@ def load() -> Config:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
     except (tomllib.TOMLDecodeError, UnicodeDecodeError) as error:
         raise PaperError(f"설정 파일을 읽을 수 없습니다: {path} ({error})") from error
-    return Config(**{key: str(data[key]) for key in ("vault", "folder") if key in data})
+    return Config(**{key: str(data[key]) for key in ("vault", "folder", "model") if key in data})
 
 
 def save(config: Config) -> Path:

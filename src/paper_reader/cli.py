@@ -10,8 +10,9 @@ import typer
 from typer.core import TyperGroup
 
 from . import config as settings
-from .save import save_paper
+from .save import find_saved, save_paper
 from .source import PaperError, make_client, parse_paper_id
+from .translate import DEFAULT_MODEL, make_claude, needs_translation, translate_file
 
 
 class _DefaultGet(TyperGroup):
@@ -31,6 +32,11 @@ app = typer.Typer(
 )
 
 
+ModelOption = Annotated[
+    Optional[str], typer.Option("--model", "-m", help=f"번역에 쓸 Claude 모델 (기본: {DEFAULT_MODEL})")
+]
+
+
 def _fail(error: Exception) -> typer.Exit:
     typer.secho(str(error), fg="red", err=True)
     return typer.Exit(1)
@@ -43,8 +49,12 @@ def get(
         Optional[Path], typer.Option("--output", "-o", help="vault 대신 저장할 폴더")
     ] = None,
     force: Annotated[bool, typer.Option("--force", "-f", help="이미 있으면 덮어쓰기")] = False,
+    translate: Annotated[
+        bool, typer.Option("--translate/--no-translate", help="한국어 번역본도 저장(Claude API 비용 발생)")
+    ] = True,
+    model: ModelOption = None,
 ) -> None:
-    """논문 하나를 저장합니다(명령 이름 생략 가능)."""
+    """논문의 원문과 한국어 번역본을 저장합니다(명령 이름 생략 가능)."""
     try:
         paper_id = parse_paper_id(paper)
         parent = output.expanduser() if output else _vault_folder()
@@ -57,12 +67,59 @@ def get(
         typer.secho("arXiv 공식 HTML이 없어 ar5iv 변환본을 썼습니다. 최신 버전과 다를 수 있습니다.", fg="yellow", err=True)
     for url in result.failed_images:
         typer.secho(f"받지 못한 이미지(원격 링크로 남김): {url}", fg="yellow", err=True)
+    if translate:
+        try:
+            if needs_translation(result.path):
+                _translate(result.path, model, force)
+            else:
+                typer.echo("한국어 논문이라 번역하지 않았습니다.")
+        except (PaperError, OSError) as error:
+            typer.secho("원문은 저장했지만 번역하지 못했습니다.", fg="yellow", err=True)
+            raise _fail(error)
+
+
+@app.command(name="translate")
+def translate_command(
+    paper: Annotated[str, typer.Argument(help="저장된 논문의 폴더나 paper.md 경로, 또는 arXiv ID나 주소")],
+    output: Annotated[
+        Optional[Path], typer.Option("--output", "-o", help="vault 대신 논문을 찾을 폴더")
+    ] = None,
+    force: Annotated[bool, typer.Option("--force", "-f", help="번역본이 있으면 덮어쓰기")] = False,
+    model: ModelOption = None,
+) -> None:
+    """이미 저장한 논문의 한국어 번역본을 만듭니다."""
+    try:
+        path = Path(paper).expanduser()
+        if path.is_dir():
+            path = path / "paper.md"
+        if not path.is_file():
+            parent = output.expanduser() if output else _vault_folder()
+            path = find_saved(parent, parse_paper_id(paper))
+        _translate(path, model, force)
+    except (PaperError, OSError) as error:
+        raise _fail(error)
+
+
+def _translate(path: Path, model: str | None, force: bool) -> None:
+    result = translate_file(
+        path,
+        make_claude(),
+        model or settings.load().model or DEFAULT_MODEL,
+        force,
+        report=lambda message: typer.echo(message, err=True),
+    )
+    typer.echo(f"번역했습니다: {result.path} (토큰: 입력 {result.input_tokens:,}, 출력 {result.output_tokens:,})")
+    for problem in result.untranslated:
+        typer.secho(f"원문으로 남긴 부분: {problem}", fg="yellow", err=True)
+    if result.untranslated:
+        typer.secho("--force로 다시 실행하면 남은 부분만 다시 번역합니다.", fg="yellow", err=True)
 
 
 @app.command()
 def config(
     vault: Annotated[Optional[Path], typer.Option(help="옵시디언 vault 경로")] = None,
     folder: Annotated[Optional[str], typer.Option(help="vault 안에서 논문을 저장할 폴더")] = None,
+    model: ModelOption = None,
 ) -> None:
     """이 PC의 설정을 보거나 바꿉니다."""
     try:
@@ -74,13 +131,16 @@ def config(
             current.vault = str(vault)
         if folder is not None:
             current.folder = folder
-        if vault is not None or folder is not None:
+        if model is not None:
+            current.model = model
+        if vault is not None or folder is not None or model is not None:
             settings.save(current)
     except (PaperError, OSError) as error:
         raise _fail(error)
     typer.echo(f"설정 파일: {settings.config_path()}")
     typer.echo(f"vault: {current.vault or '(없음)'}")
     typer.echo(f"folder: {current.folder}")
+    typer.echo(f"model: {current.model or DEFAULT_MODEL}")
 
 
 def _vault_folder() -> Path:
